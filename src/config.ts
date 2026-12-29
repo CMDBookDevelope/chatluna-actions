@@ -12,6 +12,7 @@ export interface Config {
         preset?: string
         inputPrompt?: string
         registerAsTool?: boolean
+        toolCooldown?: number
         allowExecuteWithoutMessage?: boolean
         useAtAvatar?: boolean
         senderAvatarMode?: 'none' | 'fallback' | 'always'
@@ -68,6 +69,12 @@ export const Config = Schema.intersect([
                 registerAsTool: Schema.boolean()
                     .default(false)
                     .description('是否注册为 ChatLuna 工具'),
+                toolCooldown: Schema.number()
+                    .min(0)
+                    .default(0)
+                    .description(
+                        '作为工具调用时的按群/会话冷却时间（秒），0 表示不限制'
+                    ),
                 useAtAvatar: Schema.boolean()
                     .default(false)
                     .description(
