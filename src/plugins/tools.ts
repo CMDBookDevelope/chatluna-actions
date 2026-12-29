@@ -48,7 +48,7 @@ class ActionTool extends StructuredTool {
 
     ref: Awaited<ReturnType<Context['chatluna_action_model']['getChain']>>
 
-    constructor(
+        constructor(
         private ctx: Context,
         private command: Config['commands'][0]
     ) {
@@ -58,8 +58,10 @@ class ActionTool extends StructuredTool {
         const formatHint =
             'Input must be Koishi message elements written as plain text. Follow the standard element schema each adapter implements even if behaviors differ, and remember Koishi only borrows HTML-like tags (<p>, <em>, <u>, <image>) without inheriting HTML semantics. Examples: plain text -> 欢迎 @用户名 入群！, mention -> 欢迎 <at id={userId}/> 入群！, image -> <img src="https://koishi.chat/logo.png"/>.'
         this.description = `${baseDescription}. ${formatHint}`
+    }
 
-        ctx.on('ready', async () => {
+    private async ensureChain() {
+        if (!this.ref) {
             const preset = resolvePreset(
                 this.ctx,
                 this.command.promptType,
@@ -73,7 +75,8 @@ class ActionTool extends StructuredTool {
                 preset,
                 this.command.chatMode
             )
-        })
+        }
+        return this.ref.value
     }
 
     async _call(
@@ -96,8 +99,7 @@ class ActionTool extends StructuredTool {
                 }
             )
 
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const [chain, llm] = this.ref as unknown as any
+            const [chain, llm] = await this.ensureChain()
 
             const variables = buildChainVariables(this.ctx, session)
             const result = await invokeChain(
