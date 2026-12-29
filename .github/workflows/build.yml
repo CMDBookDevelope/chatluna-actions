@@ -27,7 +27,7 @@ jobs:
           elif [ -f "yarn.lock" ]; then
             yarn install && yarn build
           else
-            npm install && npm run build
+            npm install --legacy-peer-deps && npm run build
           fi
 
       - name: Pack lib
