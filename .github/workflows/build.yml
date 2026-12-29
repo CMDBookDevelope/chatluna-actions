@@ -1,0 +1,40 @@
+name: Build chatluna-actions
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install & Build
+        run: |
+          if [ -f "pnpm-lock.yaml" ]; then
+            pnpm install --frozen-lockfile && pnpm run build
+          elif [ -f "yarn.lock" ]; then
+            yarn install && yarn build
+          else
+            npm install && npm run build
+          fi
+
+      - name: Pack lib
+        run: tar -czf chatluna-actions-lib.tar.gz lib
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatluna-actions-lib
+          path: chatluna-actions-lib.tar.gz
