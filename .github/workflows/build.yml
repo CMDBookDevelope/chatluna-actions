@@ -22,10 +22,10 @@ jobs:
 
       - name: Install & Build
         run: |
-          npm install --legacy-peer-deps
-          npx yakumo esbuild
+          npx --yes esbuild src/index.ts --bundle --platform=node --packages=external --format=cjs --outfile=lib/index.cjs
+          npx --yes esbuild src/index.ts --bundle --platform=node --packages=external --format=esm --outfile=lib/index.mjs
           ls -la lib
-
+          
       - name: Pack lib
         run: tar -czf chatluna-actions-lib.tar.gz lib
 
