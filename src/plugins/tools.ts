@@ -149,38 +149,85 @@ class ActionTool extends StructuredTool {
     ): Promise<string> {
         const sendQueue: h[] = []
 
-        if (typeof content === 'string') {
-            return content
+        const extractImagesFromText = (text: string): string => {
+            let result = text
+
+            // 1. 抓 Markdown 图片（兼容 Base64 里夹换行符）
+            result = result.replace(
+                /!\[[^\]]*\]\((data:image\/[^)]+|https?:\/\/[^)\s]+)\)/g,
+                (_, url: string) => {
+                    sendQueue.push(h.image(url.replace(/\s+/g, '')))
+                    return '[图片已发送]'
+                }
+            )
+
+            // 2. 抓 HTML / Koishi 图片标签（<img src="..."> 或 <image url="...">）
+            result = result.replace(
+                /<(?:img|image)\b[^>]*?(?:src|url)=["'](data:image\/[^"']+|https?:\/\/[^"']+)["'][^>]*?\/?>/gi,
+                (_, url: string) => {
+                    sendQueue.push(h.image(url.replace(/\s+/g, '')))
+                    return '[图片已发送]'
+                }
+            )
+
+            // 3. 兜底抓裸奔的 data:image/...;base64,... 字符串
+            result = result.replace(
+                /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/g,
+                (dataUri: string) => {
+                    sendQueue.push(h.image(dataUri))
+                    return '[图片已发送]'
+                }
+            )
+
+            return result
         }
 
-        if (Array.isArray(content)) {
+        const preview =
+            typeof content === 'string'
+                ? content.slice(0, 120)
+                : JSON.stringify(content).slice(0, 120)
+        this.ctx.logger.info(`[ActionTool] raw result preview: ${preview}`)
+
+        let finalText = ''
+
+        if (typeof content === 'string') {
+            finalText = extractImagesFromText(content)
+        } else if (Array.isArray(content)) {
             const results: string[] = []
 
             for (const part of content) {
                 if (isMessageContentText(part)) {
-                    results.push(part.text)
+                    results.push(extractImagesFromText(part.text))
                 } else if (isMessageContentImageUrl(part)) {
                     const imageUrl =
                         typeof part.image_url === 'string'
                             ? part.image_url
                             : part.image_url.url
 
-                    if (imageUrl.includes('data:')) {
+                    if (imageUrl) {
                         sendQueue.push(h.image(imageUrl))
-                        results.push(`[image:${imageUrl.substring(0, 12)}]`)
-                    } else {
-                        results.push(`Image url:${imageUrl}`)
+                        results.push('[图片已发送]')
                     }
                 }
             }
 
-            if (sendQueue.length > 0) {
-                await session.send(sendQueue)
-            }
-
-            return results.join('\n\n')
+            finalText = results.join('\n\n')
+        } else {
+            finalText = extractImagesFromText(getMessageContent(content))
         }
 
-        return getMessageContent(content)
+        if (sendQueue.length > 0) {
+            await session.send(sendQueue)
+            this.ctx.logger.info(
+                `[ActionTool] sent ${sendQueue.length} image(s) to session`
+            )
+        }
+
+        return (
+            finalText.trim() ||
+            (sendQueue.length > 0
+                ? 'Image generated and sent to the user successfully.'
+                : 'Action completed.')
+        )
     }
 }
