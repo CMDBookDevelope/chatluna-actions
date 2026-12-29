@@ -25,11 +25,13 @@ export function apply(ctx: Context, config: Config) {
 
     for (const command of toolCommands) {
         const normalizedName = normalizeCommandName(command.command)
+        // 按指令独立维护冷却表：key 为群/会话 ID，value 为上次调用时间戳
+        const cooldownMap = new Map<string, number>()
 
         ctx.effect(() =>
             ctx.chatluna.platform.registerTool(`action_${normalizedName}`, {
                 createTool() {
-                    return new ActionTool(ctx, command)
+                    return new ActionTool(ctx, command, cooldownMap)
                 },
                 selector(history) {
                     return true
@@ -46,11 +48,12 @@ class ActionTool extends StructuredTool {
         message: z.string().describe('Koishi message element for the action')
     })
 
-    ref: Awaited<ReturnType<Context['chatluna_action_model']['getChain']>>
+    ref?: Awaited<ReturnType<Context['chatluna_action_model']['getChain']>>
 
-        constructor(
+    constructor(
         private ctx: Context,
-        private command: Config['commands'][0]
+        private command: Config['commands'][0],
+        private cooldownMap: Map<string, number>
     ) {
         super()
         this.name = normalizeCommandName(this.command.command)
@@ -85,6 +88,21 @@ class ActionTool extends StructuredTool {
         config: ChatLunaToolRunnable
     ) {
         const session = config.configurable.session
+        const cooldownSec = this.command.toolCooldown ?? 0
+        const scopeId =
+            session.channelId || session.guildId || session.userId || 'global'
+        const prevTimestamp = this.cooldownMap.get(scopeId)
+
+        if (cooldownSec > 0) {
+            const now = Date.now()
+            const elapsed = (now - (prevTimestamp ?? 0)) / 1000
+            if (elapsed < cooldownSec) {
+                const remaining = Math.ceil(cooldownSec - elapsed)
+                return `Tool is on cooldown for this channel. Please wait ${remaining} seconds before trying again, and naturally inform the user.`
+            }
+            // 先占位防并发连点，执行失败会在 catch 里回滚
+            this.cooldownMap.set(scopeId, now)
+        }
 
         try {
             const { humanMessage } = await transformAndFormatMessage(
@@ -112,6 +130,14 @@ class ActionTool extends StructuredTool {
 
             return await this.processResult(result.content, session)
         } catch (e) {
+            // 执行失败则回滚冷却时间，避免白白消耗 CD
+            if (cooldownSec > 0) {
+                if (prevTimestamp !== undefined) {
+                    this.cooldownMap.set(scopeId, prevTimestamp)
+                } else {
+                    this.cooldownMap.delete(scopeId)
+                }
+            }
             this.ctx.logger.error(e)
             return `Action execution failed: ${e.message}`
         }
